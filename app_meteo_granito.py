@@ -1,5 +1,5 @@
 # ==========================================
-# PROTOCOLLO GRANITO 3.0 - PIAZZATO BLINDATO
+# SIMPATIC METEO - PIAZZATO BLINDATO
 # TEMA LIGHT PROFESSIONAL + MOTORE GEOLOCALIZZATO
 # ==========================================
 
@@ -14,7 +14,7 @@ import time
 
 # 1. CONFIGURAZIONE PAGINA
 st.set_page_config(
-    page_title="GRANITO 3.0 - METEO LIGHT",
+    page_title="SIMPATIC METEO",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -111,7 +111,7 @@ if st.sidebar.button("SCANSIONA NUOVO LUOGO", type="primary"):
         st.sidebar.error("ERRORE: CITTÀ NON TROVATA.")
 
 # 4. INTERFACCIA PRINCIPALE
-st.title("⚡ GRANITO 3.0 — PREVISIONE BLINDATA")
+st.title("⚡ SIMPATIC METEO — PREVISIONE BLINDATA")
 st.markdown(f"##### DENSITÀ TECNICA REALE SU: **{st.session_state.NOME_CITTA}**")
 
 DATI_GREGGI = SCANSIONA_ABISSO(st.session_state.LATITUDE, st.session_state.LONGITUDE)
@@ -194,7 +194,7 @@ if DATI_GREGGI:
 
         with T4:
             MAP = folium.Map(location=[st.session_state.LATITUDE, st.session_state.LONGITUDE], zoom_start=13, tiles="cartodbpositron")
-            folium.Marker([st.session_state.LATITUDE, st.session_state.LONGITUDE], popup=st.session_state.NOME_CITTA, icon=folium.Icon(color="green", icon="info-sign")).add_to(MAP)
+            folium.Marker([st.session_state.LATITUDE, st.session_state.LONGITUDE], popup=f"<b>SIMPATIC METEO</b><br>{st.session_state.NOME_CITTA}", icon=folium.Icon(color="green", icon="info-sign")).add_to(MAP)
             st_folium(MAP, width=1200, height=450)
 
     # REFRESH AUTOMATICO OGNI 60 SECONDI
