@@ -1,6 +1,7 @@
 # ==========================================
 # SIMPATIC METEO - PIAZZATO BLINDATO
 # TEMA LIGHT + INTERFACCIA CLASSICA ULTRA-CHIARA
+# FIX ASSOLUTO ANTI-NAN (RIDONDANZA MODELLI)
 # ==========================================
 
 import streamlit as st
@@ -9,7 +10,6 @@ import requests
 import folium
 from streamlit_folium import st_folium
 from datetime import datetime
-import altair as alt
 import time
 
 # 1. CONFIGURAZIONE PAGINA
@@ -70,6 +70,7 @@ def SCANSIONA_ABISSO(LAT, LON):
         "latitude": LAT,
         "longitude": LON,
         "hourly": "temperature_2m,precipitation,wind_speed_10m",
+        "minutely_15": "precipitation",
         "models": "ecmwf_ifs04,gfs_seamless,icon_seamless",
         "timezone": "Europe/Rome",
         "forecast_days": 3
@@ -82,14 +83,39 @@ def SCANSIONA_ABISSO(LAT, LON):
         return None
 
 def CALCOLA_CEMENTO(DF, TIPO):
-    # LA PATCH ASSOLUTA: NESSUN BUCO DI RETE VERRÀ TRASFORMATO IN ZERO GRADI
-    DF = DF.ffill().bfill() 
+    # ASSEGNAZIONE DELLE COLONNE
     if TIPO == "TEMP":
-        return (DF["temperature_2m_ecmwf_ifs04"] * 0.50) + (DF["temperature_2m_gfs_seamless"] * 0.30) + (DF["temperature_2m_icon_seamless"] * 0.20)
+        C1, C2, C3 = "temperature_2m_ecmwf_ifs04", "temperature_2m_gfs_seamless", "temperature_2m_icon_seamless"
     elif TIPO == "RAIN":
-        return (DF["precipitation_ecmwf_ifs04"] * 0.50) + (DF["precipitation_gfs_seamless"] * 0.30) + (DF["precipitation_icon_seamless"] * 0.20)
+        C1, C2, C3 = "precipitation_ecmwf_ifs04", "precipitation_gfs_seamless", "precipitation_icon_seamless"
     elif TIPO == "WIND":
-        return (DF["wind_speed_10m_ecmwf_ifs04"] * 0.50) + (DF["wind_speed_10m_gfs_seamless"] * 0.30) + (DF["wind_speed_10m_icon_seamless"] * 0.20)
+        C1, C2, C3 = "wind_speed_10m_ecmwf_ifs04", "wind_speed_10m_gfs_seamless", "wind_speed_10m_icon_seamless"
+
+    # 1. FORZA NUMERICO E CHIUDI I MICRO-BUCHI
+    for C in [C1, C2, C3]:
+        if C not in DF.columns:
+            DF[C] = 0.0
+        DF[C] = pd.to_numeric(DF[C], errors='coerce').ffill().bfill()
+    
+    # 2. SCUDO ANTI-NAN: SE UN MODELLO È TOTALMENTE DOWN, COPIA LA MEDIA DEGLI ALTRI
+    for C in [C1, C2, C3]:
+        if DF[C].isna().any():
+            ALTRE = [X for X in [C1, C2, C3] if X != C]
+            DF[C] = DF[C].fillna(DF[ALTRE].mean(axis=1)).fillna(0.0)
+            
+    # 3. IL VINCITORE NASCOSTO (IL PESO)
+    return (DF[C1] * 0.50) + (DF[C2] * 0.30) + (DF[C3] * 0.20)
+
+def CALCOLA_CEMENTO_15MIN(DF):
+    # IL NOWCASTING POTREBBE AVERE STRUTTURE DIVERSE, CERCHIAMO TUTTE LE COLONNE PIOGGIA
+    COLS = [c for c in DF.columns if 'precipitation' in c.lower()]
+    if not COLS:
+        return pd.Series(0.0, index=DF.index)
+    
+    for C in COLS:
+        DF[C] = pd.to_numeric(DF[C], errors='coerce').ffill().bfill().fillna(0.0)
+        
+    return DF[COLS].mean(axis=1)
 
 # SIDEBAR
 st.sidebar.markdown("### 📍 CAMBIA COORDINATE")
@@ -112,14 +138,22 @@ st.markdown(f"### 📍 **{st.session_state.NOME_CITTA}**")
 DATI_GREGGI = SCANSIONA_ABISSO(st.session_state.LATITUDE, st.session_state.LONGITUDE)
 
 if DATI_GREGGI:
+    # ELABORAZIONE ORARIA
     DF_ORARIO = pd.DataFrame(DATI_GREGGI["hourly"])
     DF_ORARIO["DATA_ORA"] = pd.to_datetime(DF_ORARIO["time"])
     DF_ORARIO["TEMP_CEMENTO"] = CALCOLA_CEMENTO(DF_ORARIO, "TEMP")
     DF_ORARIO["RAIN_CEMENTO"] = CALCOLA_CEMENTO(DF_ORARIO, "RAIN")
     DF_ORARIO["WIND_CEMENTO"] = CALCOLA_CEMENTO(DF_ORARIO, "WIND")
     
+    # ELABORAZIONE 15 MINUTI
+    DF_15MIN = pd.DataFrame(DATI_GREGGI["minutely_15"])
+    DF_15MIN["DATA_ORA"] = pd.to_datetime(DF_15MIN["time"])
+    DF_15MIN["RAIN_CEMENTO"] = CALCOLA_CEMENTO_15MIN(DF_15MIN)
+    
     ORA_ATTUALE = pd.Timestamp.now(tz="Europe/Rome").tz_localize(None)
-    DF_ORARIO_FUTURO = DF_ORARIO[DF_ORARIO["DATA_ORA"] >= ORA_ATTUALE.floor('h')]
+    
+    # TAGLIO SUL FUTURO
+    DF_ORARIO_FUTURO = DF_ORARIO[DF_ORARIO["DATA_ORA"] >= ORA_ATTUALE.floor('h')].copy()
     
     if not DF_ORARIO_FUTURO.empty:
         RIGA_LIVE = DF_ORARIO_FUTURO.iloc[0]
@@ -151,7 +185,11 @@ if DATI_GREGGI:
         DF_12_ORE['STATO'] = DF_12_ORE['RAIN_CEMENTO'].apply(lambda x: '🌧️ PIOVE' if x > 0.2 else '☁️/☀️ ASCIUTTO')
         
         DF_MOSTRA = DF_12_ORE[['ORA', 'STATO', 'TEMP_CEMENTO', 'RAIN_CEMENTO']].copy()
+        # FORMATTAZIONE A 1 DECIMALE PER PULIZIA VISIVA
+        DF_MOSTRA['TEMP_CEMENTO'] = DF_MOSTRA['TEMP_CEMENTO'].map('{:.1f}'.format)
+        DF_MOSTRA['RAIN_CEMENTO'] = DF_MOSTRA['RAIN_CEMENTO'].map('{:.2f}'.format)
         DF_MOSTRA.columns = ['ORARIO', 'CONDIZIONE', 'TEMP (°C)', 'PIOGGIA (mm)']
+        
         st.dataframe(DF_MOSTRA, use_container_width=True, hide_index=True)
 
         st.markdown("---")
