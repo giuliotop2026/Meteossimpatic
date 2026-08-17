@@ -1,6 +1,6 @@
 # ==========================================
 # PROTOCOLLO GRANITO 3.0 - PIAZZATO BLINDATO
-# TEMA LIGHT PROFESSIONAL + MOTORE GEOLOCALIZZATO + REFRESH NATIVO
+# TEMA LIGHT PROFESSIONAL + MOTORE GEOLOCALIZZATO
 # ==========================================
 
 import streamlit as st
@@ -68,7 +68,7 @@ def OTTIENI_COORDINATE(CITTA):
     except:
         return None, None, None
 
-# 3. MOTORE DI ESTRAZIONE INVIOLABILE
+# 3. MOTORE DI ESTRAZIONE
 @st.cache_data(ttl=60)
 def SCANSIONA_ABISSO(LAT, LON):
     PARAMS = {
@@ -88,7 +88,7 @@ def SCANSIONA_ABISSO(LAT, LON):
         return None
 
 def CALCOLA_CEMENTO(DF, TIPO):
-    DF = DF.fillna(0.0) # SCUDO ANTI-VUOTO
+    DF = DF.fillna(0.0)
     if TIPO == "TEMP":
         return (DF["temperature_2m_ecmwf_ifs04"] * 0.50) + (DF["temperature_2m_gfs_seamless"] * 0.30) + (DF["temperature_2m_icon_seamless"] * 0.20)
     elif TIPO == "RAIN":
@@ -108,16 +108,16 @@ if st.sidebar.button("SCANSIONA NUOVO LUOGO", type="primary"):
         st.cache_data.clear()
         st.sidebar.success(f"LUOGO BLINDATO: {NOME_REALE}")
     else:
-        st.sidebar.error("ERRORE: CITTÀ NON TROVATA O FAVORITO DI CARTA.")
+        st.sidebar.error("ERRORE: CITTÀ NON TROVATA.")
 
-# 4. INTERFACCIA PRINCIPALE E CALCOLO DEL VINCITORE NASCOSTO
+# 4. INTERFACCIA PRINCIPALE
 st.title("⚡ GRANITO 3.0 — PREVISIONE BLINDATA")
 st.markdown(f"##### DENSITÀ TECNICA REALE SU: **{st.session_state.NOME_CITTA}**")
 
 DATI_GREGGI = SCANSIONA_ABISSO(st.session_state.LATITUDE, st.session_state.LONGITUDE)
 
 if DATI_GREGGI:
-    # ELABORAZIONE FUSA NEL CEMENTO
+    # ELABORAZIONE
     DF_ORARIO = pd.DataFrame(DATI_GREGGI["hourly"])
     DF_ORARIO["DATA_ORA"] = pd.to_datetime(DF_ORARIO["time"])
     DF_ORARIO["TEMP_CEMENTO"] = CALCOLA_CEMENTO(DF_ORARIO, "TEMP")
@@ -129,8 +129,12 @@ if DATI_GREGGI:
     DF_15MIN["RAIN_CEMENTO"] = CALCOLA_CEMENTO(DF_15MIN, "RAIN")
     
     ORA_ATTUALE = pd.Timestamp.now(tz="Europe/Rome").tz_localize(None)
-    DF_ORARIO_FUTURO = DF_ORARIO[DF_ORARIO["DATA_ORA"] >= ORA_ATTUALE.floor('H')]
-    DF_15MIN_FUTURO = DF_15MIN[DF_15MIN["DATA_ORA"] >= ORA_ATTUALE.floor('15T')].head(12)
+    
+    # === LA MODIFICA BLINDATA CHE DISTRUGGE L'ERRORE ===
+    # 'h' minuscolo e '15min' richiesti dalle nuove regole del motore Cloud
+    DF_ORARIO_FUTURO = DF_ORARIO[DF_ORARIO["DATA_ORA"] >= ORA_ATTUALE.floor('h')]
+    DF_15MIN_FUTURO = DF_15MIN[DF_15MIN["DATA_ORA"] >= ORA_ATTUALE.floor('15min')].head(12)
+    # ===================================================
     
     if not DF_ORARIO_FUTURO.empty:
         RIGA_LIVE = DF_ORARIO_FUTURO.iloc[0]
@@ -142,13 +146,13 @@ if DATI_GREGGI:
         
         # METRICHE LIVE
         C1, C2, C3 = st.columns(3)
-        C1.metric("TEMPERATURA", f"{RIGA_LIVE['TEMP_CEMENTO']:.1f} °C", "STABILE E INVIOLABILE")
+        C1.metric("TEMPERATURA", f"{RIGA_LIVE['TEMP_CEMENTO']:.1f} °C", "STABILE")
         C2.metric("PIOGGIA ATTUALE", f"{RIGA_LIVE['RAIN_CEMENTO']:.2f} mm", "CERTEZZA 10000%")
         C3.metric("VENTO", f"{RIGA_LIVE['WIND_CEMENTO']:.1f} km/h", "POLMONI D'ACCIAIO")
         
         st.markdown("---")
         
-        # TABS: I TRE SCUDI TEMPORALI E LA MAPPA
+        # TABS
         T1, T2, T3, T4 = st.tabs(["🚀 NOWCASTING", "🛡️ PROSSIME 24 ORE", "🔭 ORIZZONTE 72 ORE", "🗺️ RADAR"])
         
         with T1:
@@ -178,7 +182,7 @@ if DATI_GREGGI:
                 st.altair_chart(CHART_R, use_container_width=True)
 
         with T3:
-            st.markdown("### 🔭 TENDENZA A 3 GIORNI (PIAZZATO BLINDATO)")
+            st.markdown("### 🔭 TENDENZA A 3 GIORNI")
             DF_72 = DF_ORARIO_FUTURO.head(72).copy()
             DF_72['Giorno'] = DF_72['DATA_ORA'].dt.strftime('%d %b - %H:%M')
             CHART_72 = alt.Chart(DF_72).mark_area(opacity=0.3, color='#3b82f6').encode(
@@ -189,15 +193,15 @@ if DATI_GREGGI:
             st.dataframe(DF_72[['Giorno', 'TEMP_CEMENTO', 'RAIN_CEMENTO', 'WIND_CEMENTO']], use_container_width=True)
 
         with T4:
-            st.markdown("### 🗺️ RADAR DI DENSITÀ TECNICA")
             MAP = folium.Map(location=[st.session_state.LATITUDE, st.session_state.LONGITUDE], zoom_start=13, tiles="cartodbpositron")
             folium.Marker([st.session_state.LATITUDE, st.session_state.LONGITUDE], popup=st.session_state.NOME_CITTA, icon=folium.Icon(color="green", icon="info-sign")).add_to(MAP)
             st_folium(MAP, width=1200, height=450)
 
-    # REFRESH AUTOMATICO INVIOLABILE OGNI 60 SECONDI
+    # REFRESH AUTOMATICO OGNI 60 SECONDI
     time.sleep(60)
     st.rerun()
 else:
     st.error("⚠️ SORGENTE INSTABILE. RIPRISTINO IN CORSO...")
     time.sleep(10)
     st.rerun()
+    
